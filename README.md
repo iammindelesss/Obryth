@@ -5,6 +5,7 @@ using obryth you can:
 
 1. browse a (soon to be) massive selection of makers uploaded content
 2. run in browser calculations that give you an estimate price for how much money was put into making your print and how much you should sell it for
+3. Obryth will eventually have an applacation called "Obryth Studio" which will bring many more features to obryth
 
 Obryth is a software company site and 3D-printing platform made of plain HTML, CSS and JavaScript, hosted free on GitHub Pages, with accounts, the model library and file storage provided by Supabase.
 
