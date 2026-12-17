@@ -256,11 +256,24 @@ if (typeof document !== 'undefined') {
 /* ---------- Part 3: Model Library (live data from Supabase) ---------- */
 if (typeof document !== 'undefined') (function () {
   // Limits are shown to users and enforced again by the database/Storage rules (see supabase-migration.sql).
-  const LIMITS = { modelBytes: 50 * 1024 * 1024, imageBytes: 5 * 1024 * 1024, maxTags: 8, pageSize: 12 };
-  const MODEL_EXT = ['stl', '3mf', 'obj', 'step', 'stp'];
+  const LIMITS = { modelBytes: 50 * 1024 * 1024, imageBytes: 5 * 1024 * 1024, maxTags: 8, maxFiles: 50, totalBytes: 200 * 1024 * 1024, pageSize: 12 };
+  const MODEL_EXT = ['stl', '3mf', 'obj', 'step', 'stp', 'zip'];
+  const LICENSES = {
+    'all-rights-reserved': ['All rights reserved', ''],
+    'cc0': ['CC0 (public domain)', 'https://creativecommons.org/publicdomain/zero/1.0/'],
+    'cc-by': ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
+    'cc-by-sa': ['CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'],
+    'cc-by-nc': ['CC BY-NC 4.0', 'https://creativecommons.org/licenses/by-nc/4.0/'],
+    'cc-by-nc-sa': ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/'],
+    'cc-by-nd': ['CC BY-ND 4.0', 'https://creativecommons.org/licenses/by-nd/4.0/'],
+    'cc-by-nc-nd': ['CC BY-NC-ND 4.0', 'https://creativecommons.org/licenses/by-nc-nd/4.0/'],
+  };
+  let picked = []; // files chosen for the next upload
+  const extOf = (name) => name.split('.').pop().toLowerCase();
+  const safeName = (name) => name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-100);
   const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
   const CATEGORIES = ['Home & Desk', 'Mechanical', 'Decor', 'Games', 'Tools', 'Toys', 'Other'];
-  const COLS = 'id,creator_id,title,description,category,tags,file_name,file_type,file_size,thumbnail_path,listing_type,price,status,created_at,download_count,favourite_count,profiles(username,avatar_url)';
+  const COLS = 'id,creator_id,title,description,category,tags,file_name,file_type,file_size,file_types,license,thumbnail_path,listing_type,price,status,created_at,download_count,favourite_count,profiles(username,avatar_url)';
   const $ = (id) => document.getElementById(id);
   const sb = () => (window.FFAuth ? window.FFAuth.client() : null);
   const state = { q: '', cat: 'all', ft: 'all', lt: 'all', sort: 'newest', creator: null, page: 0, total: 0, loading: false, items: [] };
@@ -301,7 +314,7 @@ if (typeof document !== 'undefined') (function () {
     let q = c.from('models').select(COLS, { count: 'exact' }).eq('status', 'published');
     if (state.cat !== 'all') q = q.eq('category', state.cat);
     if (state.creator) q = q.eq('creator_id', state.creator);
-    if (state.ft === 'step') q = q.in('file_type', ['step', 'stp']); else if (state.ft !== 'all') q = q.eq('file_type', state.ft);
+    if (state.ft !== 'all') q = q.overlaps('file_types', state.ft === 'step' ? ['step', 'stp'] : [state.ft]);
     if (state.lt !== 'all') q = q.eq('listing_type', state.lt);
     const term = state.q.replace(/[%,()*{}"\\]/g, ' ').trim();
     if (term) {
@@ -360,24 +373,31 @@ if (typeof document !== 'undefined') (function () {
     const c = sb();
     if (!c) { v.innerHTML = ''; v.appendChild(el('p', 'msg err', 'The library is not connected to Supabase.')); return; }
     const res = await c.from('models').select(COLS + ',file_path').eq('id', id).maybeSingle();
+    const extra = await c.from('model_files').select('path,name,size').eq('model_id', id).order('position');
     v.innerHTML = '';
     const back = el('a', 'back', '← All models'); back.href = '#/library'; v.appendChild(back);
     if (res.error || !res.data) { v.appendChild(el('p', 'empty', res.error ? 'Could not load this model. ' + dbError(res.error, 'load a model') : 'This model was not found, or is not published.')); return; }
     const m = res.data;
+    // Models uploaded before this update have no model_files rows, only the single original file.
+    const files = extra.data && extra.data.length ? extra.data : [{ path: m.file_path, name: m.file_name, size: m.file_size }];
+    const total = files.reduce(function (sum, f) { return sum + Number(f.size); }, 0);
+    const lic = LICENSES[m.license];
+    let licence = lic ? lic[0] : 'Not specified';
+    if (lic && lic[1]) { licence = el('a', '', lic[0]); licence.href = lic[1]; licence.target = '_blank'; licence.rel = 'noopener license'; }
     v.appendChild(el('h2', '', m.title));
     const wrap = el('div', 'detail');
     wrap.appendChild(thumbBox(m.thumbnail_path, m.title));
     const side = el('div'), dl = el('dl');
     const by = el('a', '', creatorName(m)); by.href = m.profiles && m.profiles.username ? '#/u/' + m.profiles.username : '#/library/by/' + m.creator_id;
-    const rows = [['Creator', by], ['Price', priceLabel(m)], ['Downloads', String(m.download_count || 0)], ['Favourites', String(m.favourite_count || 0)], ['Category', m.category], ['File', m.file_type.toUpperCase() + ' · ' + sizeLabel(m.file_size)],
+    const rows = [['Creator', by], ['Price', priceLabel(m)], ['Downloads', String(m.download_count || 0)], ['Favourites', String(m.favourite_count || 0)], ['Category', m.category], ['Files', files.length + (files.length === 1 ? ' file · ' : ' files · ') + sizeLabel(total)], ['Licence', licence],
       ['Tags', (m.tags || []).join(', ') || 'None'], ['Description', m.description || 'No description.']];
     rows.forEach(function (r) { dl.appendChild(el('dt', '', r[0])); const dd = el('dd'); if (r[0] === 'Downloads') dd.id = 'dlCount'; if (typeof r[1] === 'string') dd.textContent = r[1]; else dd.appendChild(r[1]); dl.appendChild(dd); });
     side.appendChild(dl);
     if (m.status !== 'published') side.appendChild(el('p', 'note-box', 'Only you can see this listing. Status: ' + m.status + '.'));
     if (m.listing_type === 'free' && m.status === 'published') {
       if (window.FFAuth && window.FFAuth.user()) {
-        const b = el('button', 'btn primary', 'Download'); b.type = 'button';
-        b.addEventListener('click', function () { download(m, b); });
+        const b = el('button', 'btn primary', files.length > 1 ? 'Download all files' : 'Download'); b.type = 'button';
+        b.addEventListener('click', function () { download(m, files, b); });
         side.appendChild(b);
       } else {
         const sl = el('a', 'btn primary', 'Sign in to download'); sl.href = '#/auth/signin'; side.appendChild(sl);
@@ -397,18 +417,32 @@ if (typeof document !== 'undefined') (function () {
     const dlMsg = el('p', 'msg', ''); dlMsg.id = 'dlMsg'; dlMsg.hidden = true; side.appendChild(dlMsg);
     wrap.appendChild(side);
     v.appendChild(wrap);
+    const list = el('section', 'file-list');
+    list.appendChild(el('h2', '', 'Files'));
+    const canGet = m.listing_type === 'free' && m.status === 'published' && window.FFAuth && window.FFAuth.user();
+    files.forEach(function (f) {
+      const row = el('div', 'listing-row');
+      row.appendChild(el('span', 'fname', f.name));
+      row.appendChild(el('span', 'meta', sizeLabel(f.size)));
+      if (canGet) { const b = el('button', 'btn', 'Download'); b.type = 'button'; b.addEventListener('click', function () { download(m, [f], b); }); row.appendChild(b); }
+      list.appendChild(row);
+    });
+    v.appendChild(list);
     if (window.FFCommunity) window.FFCommunity.decorateDetail(m, side, v);
   }
-  async function download(m, btn) {
+  async function download(m, files, btn) {
     const c = sb();
     btn.disabled = true;
-    say('dlMsg', 'Preparing your download…');
-    const res = await c.storage.from('model-files').createSignedUrl(m.file_path, 60, { download: m.file_name });
-    if (res.error || !res.data) { btn.disabled = false; say('dlMsg', 'This file is not available for download right now. Please try again later.', 'err'); return; }
-    const a = document.createElement('a');
-    a.href = res.data.signedUrl; a.download = m.file_name;
-    document.body.appendChild(a); a.click(); a.remove();
-    say('dlMsg', 'Download started.', 'ok');
+    for (let i = 0; i < files.length; i++) {
+      say('dlMsg', files.length > 1 ? 'Downloading file ' + (i + 1) + ' of ' + files.length + '… (allow multiple downloads if your browser asks)' : 'Preparing your download…');
+      const res = await c.storage.from('model-files').createSignedUrl(files[i].path, 60, { download: files[i].name });
+      if (res.error || !res.data) { btn.disabled = false; say('dlMsg', files[i].name + ' is not available for download right now. Please try again later.', 'err'); return; }
+      const a = document.createElement('a');
+      a.href = res.data.signedUrl; a.download = files[i].name;
+      document.body.appendChild(a); a.click(); a.remove();
+      if (i < files.length - 1) await new Promise(function (done) { setTimeout(done, 700); });
+    }
+    say('dlMsg', files.length > 1 ? 'Downloads started.' : 'Download started.', 'ok');
     // Count it only after the download has been started. The server counts once per person per model per 24 hours.
     const rec = await c.rpc('record_download', { p_model: m.id });
     btn.disabled = false;
@@ -426,10 +460,15 @@ if (typeof document !== 'undefined') (function () {
     if (!f.cat) return 'Choose a category.';
     if (f.tags.length > LIMITS.maxTags) return 'Use at most ' + LIMITS.maxTags + ' tags.';
     if (f.tags.some(function (t) { return !/^[a-z0-9-]{1,30}$/.test(t); })) return 'Tags can only use letters, numbers and hyphens (30 characters max each).';
-    if (!f.file) return 'Choose a model file.';
-    if (MODEL_EXT.indexOf(f.ext) < 0) return 'Model files must be STL, 3MF, OBJ or STEP.';
-    if (f.file.size <= 0) return 'The model file is empty.';
-    if (f.file.size > LIMITS.modelBytes) return 'The model file is over ' + sizeLabel(LIMITS.modelBytes) + '.';
+    if (!LICENSES[f.license]) return 'Choose a licence.';
+    if (!f.files.length) return 'Choose at least one model file.';
+    if (f.files.length > LIMITS.maxFiles) return 'Use at most ' + LIMITS.maxFiles + ' files, or put them in a ZIP.';
+    for (const file of f.files) {
+      if (MODEL_EXT.indexOf(extOf(file.name)) < 0) return file.name + ': files must be STL, 3MF, OBJ, STEP or ZIP.';
+      if (file.size <= 0) return file.name + ' is empty.';
+      if (file.size > LIMITS.modelBytes) return file.name + ' is over ' + sizeLabel(LIMITS.modelBytes) + '.';
+    }
+    if (f.files.reduce(function (sum, file) { return sum + file.size; }, 0) > LIMITS.totalBytes) return 'Together the files are over ' + sizeLabel(LIMITS.totalBytes) + '.';
     if (f.img && !IMAGE_EXT[f.img.type]) return 'The preview image must be PNG, JPG or WebP.';
     if (f.img && f.img.size > LIMITS.imageBytes) return 'The preview image is over ' + sizeLabel(LIMITS.imageBytes) + '.';
     if (f.type === 'premium' && !(f.price > 0 && f.price <= 10000)) return 'Enter a price between 0.01 and 10000.';
@@ -440,34 +479,44 @@ if (typeof document !== 'undefined') (function () {
     if (uploading) return;
     const c = sb(), user = window.FFAuth && window.FFAuth.user();
     if (!c || !user) { say('upMsg', 'Please sign in to upload models.', 'err'); return; }
-    const file = $('upFile').files[0], img = $('upThumb').files[0], type = $('upType').value;
+    const files = picked.slice(), img = $('upThumb').files[0], type = $('upType').value;
     const f = { title: $('upTitle').value.trim(), desc: $('upDesc').value.trim(), cat: $('upCat').value, type: type,
       tags: Array.from(new Set($('upTags').value.split(',').map(function (t) { return t.trim().toLowerCase().replace(/\s+/g, '-'); }).filter(Boolean))),
-      file: file, img: img, ext: file ? file.name.split('.').pop().toLowerCase() : '', price: type === 'premium' ? Math.round(Number($('upPrice').value) * 100) / 100 : null };
+      files: files, img: img, license: $('upLicense').value, price: type === 'premium' ? Math.round(Number($('upPrice').value) * 100) / 100 : null };
     const problem = checkUpload(f);
     if (problem) { say('upMsg', problem, 'err'); return; }
     uploading = true; $('upBtn').disabled = true; say('upMsg', '');
     const id = uuid(), base = user.id + '/' + id + '/', uploaded = [];
-    const filePath = base + f.file.name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-100);
+    // The first file keeps the old path layout; the others are numbered so equal names cannot collide.
+    const rows = files.map(function (file, i) { return { model_id: id, path: base + (i ? i + '_' : '') + safeName(file.name), name: file.name, size: file.size, position: i }; });
     const thumbPath = img ? base + 'thumbnail.' + IMAGE_EXT[img.type] : null;
+    let saved = false;
     try {
-      say('upMsg', 'Uploading model file… (stage 1 of ' + (img ? 3 : 2) + ')');
-      let r = await c.storage.from('model-files').upload(filePath, f.file, { contentType: 'application/octet-stream', upsert: false });
-      if (r.error) throw r.error;
-      uploaded.push(['model-files', filePath]);
+      for (let i = 0; i < files.length; i++) {
+        say('upMsg', 'Uploading file ' + (i + 1) + ' of ' + files.length + '…');
+        const r = await c.storage.from('model-files').upload(rows[i].path, files[i], { contentType: 'application/octet-stream', upsert: false });
+        if (r.error) throw r.error;
+        uploaded.push(['model-files', rows[i].path]);
+      }
       if (img) {
-        say('upMsg', 'Uploading preview image… (stage 2 of 3)');
-        r = await c.storage.from('model-previews').upload(thumbPath, img, { contentType: img.type, upsert: false });
+        say('upMsg', 'Uploading preview image…');
+        const r = await c.storage.from('model-previews').upload(thumbPath, img, { contentType: img.type, upsert: false });
         if (r.error) throw r.error;
         uploaded.push(['model-previews', thumbPath]);
       }
-      say('upMsg', 'Saving your listing… (final stage)');
-      const ins = await c.from('models').insert({ id: id, creator_id: user.id, title: f.title, description: f.desc, category: f.cat, tags: f.tags,
-        file_path: filePath, file_name: f.file.name, file_type: f.ext, file_size: f.file.size, thumbnail_path: thumbPath, listing_type: type, price: f.price, status: 'published' });
+      say('upMsg', 'Saving your listing…');
+      const ins = await c.from('models').insert({ id: id, creator_id: user.id, title: f.title, description: f.desc, category: f.cat, tags: f.tags, license: f.license,
+        file_path: rows[0].path, file_name: files[0].name, file_type: extOf(files[0].name), file_types: Array.from(new Set(files.map(function (x) { return extOf(x.name); }))),
+        file_size: files[0].size, thumbnail_path: thumbPath, listing_type: type, price: f.price, status: 'published' });
       if (ins.error) throw ins.error;
+      saved = true;
+      const insFiles = await c.from('model_files').insert(rows);
+      if (insFiles.error) throw insFiles.error;
+      picked = []; renderPicked();
       $('formUpload').reset(); $('upPriceField').hidden = true;
       say('upMsg', 'Upload complete. Your model is now live in the Model Library. You can manage it from your Creator dashboard.', 'ok');
     } catch (err) {
+      if (saved) await c.from('models').delete().eq('id', id);
       for (let i = 0; i < uploaded.length; i++) { try { await c.storage.from(uploaded[i][0]).remove([uploaded[i][1]]); } catch (x) { /* best effort */ } }
       say('upMsg', 'Upload failed, and nothing was saved. ' + dbError(err, 'upload a model'), 'err');
     } finally { uploading = false; $('upBtn').disabled = false; }
@@ -565,14 +614,30 @@ if (typeof document !== 'undefined') (function () {
     const c = sb();
     btn.disabled = true;
     const sel = await c.from('models').select('file_path,thumbnail_path').eq('id', id).single();
+    const extra = await c.from('model_files').select('path').eq('model_id', id);
+    if (extra.error) { say('dashMsg', 'Could not delete. ' + dbError(extra.error, 'list model files'), 'err'); btn.disabled = false; return; }
     const del = await c.from('models').delete().eq('id', id);
     if (del.error) { say('dashMsg', 'Could not delete. ' + dbError(del.error, 'delete a listing'), 'err'); btn.disabled = false; return; }
     if (sel.data) {
-      const rm1 = await c.storage.from('model-files').remove([sel.data.file_path]);
+      const rm1 = await c.storage.from('model-files').remove(Array.from(new Set([sel.data.file_path].concat(extra.data.map(function (f) { return f.path; })))));
       const rm2 = sel.data.thumbnail_path ? await c.storage.from('model-previews').remove([sel.data.thumbnail_path]) : { error: null };
       if (rm1.error || rm2.error) say('dashMsg', 'Listing deleted, but some files could not be removed.', 'err'); else say('dashMsg', 'Listing deleted.', 'ok');
     }
     loadMine();
+  }
+
+  function renderPicked() {
+    const host = $('upList');
+    host.innerHTML = '';
+    picked.forEach(function (file, i) {
+      const row = el('div', 'listing-row');
+      row.appendChild(el('span', 'fname', file.name));
+      row.appendChild(el('span', 'meta', sizeLabel(file.size)));
+      const x = el('button', 'btn', 'Remove'); x.type = 'button';
+      x.addEventListener('click', function () { if (uploading) return; picked.splice(i, 1); renderPicked(); });
+      row.appendChild(x);
+      host.appendChild(row);
+    });
   }
 
   function show(parts) {
@@ -594,6 +659,14 @@ if (typeof document !== 'undefined') (function () {
   $('sort').addEventListener('change', function (e) { state.sort = e.target.value; fetchPage(true); });
   $('moreBtn').addEventListener('click', function () { fetchPage(false); });
   $('retryBtn').addEventListener('click', function () { fetchPage(true); });
+  Object.keys(LICENSES).forEach(function (k) { const o = el('option', '', LICENSES[k][0]); o.value = k; $('upLicense').appendChild(o); });
+  $('upFile').addEventListener('change', function (e) {
+    Array.from(e.target.files).forEach(function (file) {
+      if (!picked.some(function (p) { return p.name === file.name && p.size === file.size && p.lastModified === file.lastModified; })) picked.push(file);
+    });
+    e.target.value = '';
+    renderPicked();
+  });
   $('upType').addEventListener('change', function (e) { $('upPriceField').hidden = e.target.value !== 'premium'; });
   $('formUpload').addEventListener('submit', onUpload);
   $('rmRemove').addEventListener('click', function () { resolveReport('remove'); });

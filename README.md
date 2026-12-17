@@ -10,7 +10,7 @@ using obryth you can:
 Obryth is a software company site and 3D-printing platform made of plain HTML, CSS and JavaScript, hosted free on GitHub Pages, with accounts, the model library and file storage provided by Supabase.
 
 - **Obryth Calculator**: filament, electricity and other costs, selling price, profit and margin.
-- **Obryth Model Library**: browse, search, upload, favourite, comment on, report and download 3D models (STL, 3MF, OBJ, STEP).
+- **Obryth Model Library**: browse, search, upload, favourite, comment on, report and download 3D models (STL, 3MF, OBJ, STEP, ZIP), with multiple files per model and a licence for each. Database changes are in `supabase-update.sql`.
 - **Obryth Studio**: a separate desktop app. No release exists, so the site shows a Coming Soon page and no download.
 - **User Profile**, public creator profiles, follows, notifications and **Settings**.
 

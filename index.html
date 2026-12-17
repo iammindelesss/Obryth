@@ -14,7 +14,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <script>document.documentElement.classList.add('js');</script>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -157,7 +157,7 @@
       <label class="sr" for="cat">Category</label>
       <select id="cat"><option value="all">All categories</option></select>
       <label class="sr" for="ft">File type</label>
-      <select id="ft"><option value="all">All file types</option><option value="stl">STL</option><option value="3mf">3MF</option><option value="obj">OBJ</option><option value="step">STEP</option></select>
+      <select id="ft"><option value="all">All file types</option><option value="stl">STL</option><option value="3mf">3MF</option><option value="obj">OBJ</option><option value="step">STEP</option><option value="zip">ZIP</option></select>
       <label class="sr" for="lt">Free or premium</label>
       <select id="lt"><option value="all">Free and premium</option><option value="free">Free only</option><option value="premium">Premium only</option></select>
       <label class="sr" for="sort">Sort by</label>
@@ -374,14 +374,15 @@
 <!-- ===== UPLOAD ===== -->
 <div data-view="upload" hidden><div class="wrap page narrow">
   <h1>Upload a model</h1>
-  <p class="note">Accepted: STL, 3MF, OBJ, STEP (up to 50 MB). Preview image: PNG, JPG or WebP (up to 5 MB). Models go live straight away. Signed-in visitors can report a model, and reported models are reviewed and removed if they break the rules.</p>
+  <p class="note">Accepted: STL, 3MF, OBJ, STEP and ZIP (up to 50 files, 50 MB each, 200 MB per model). Preview image: PNG, JPG or WebP (up to 5 MB). Models go live straight away. Signed-in visitors can report a model, and reported models are reviewed and removed if they break the rules.</p>
   <p class="msg" id="upMsg" role="status" aria-live="polite" hidden></p>
   <form class="card auth-form" id="formUpload" novalidate>
     <div class="field"><label for="upTitle">Title</label><div class="control"><input id="upTitle" type="text" maxlength="100"></div></div>
     <div class="field"><label for="upDesc">Description</label><div class="control"><textarea id="upDesc" maxlength="2000"></textarea></div></div>
     <div class="field"><label for="upCat">Category</label><div class="control"><select id="upCat"></select></div></div>
     <div class="field"><label for="upTags">Tags (comma separated, up to 8)</label><div class="control"><input id="upTags" type="text" placeholder="organiser, desk, clip"></div></div>
-    <div class="field"><label for="upFile">Model file</label><input id="upFile" type="file" accept=".stl,.3mf,.obj,.step,.stp"></div>
+    <div class="field"><label for="upFile">Model files (add as many as 50)</label><input id="upFile" type="file" multiple accept=".stl,.3mf,.obj,.step,.stp,.zip"><div id="upList"></div></div>
+    <div class="field"><label for="upLicense">Licence</label><div class="control"><select id="upLicense"><option value="">Choose a licence</option></select></div><p class="note">This tells people what they may do with your files. <a href="https://creativecommons.org/share-your-work/cclicenses/" target="_blank" rel="noopener">Compare Creative Commons licences</a></p></div>
     <div class="field"><label for="upThumb">Preview image (optional)</label><input id="upThumb" type="file" accept="image/png,image/jpeg,image/webp"></div>
     <div class="field"><label for="upType">Listing type</label><div class="control"><select id="upType"><option value="free">Free</option><option value="premium">Premium (purchases not available yet)</option></select></div></div>
     <div class="field" id="upPriceField" hidden><label for="upPrice">Price (NZD)</label><div class="control"><input id="upPrice" type="number" step="0.01" min="0.01" inputmode="decimal"></div></div>
@@ -515,6 +516,6 @@
 
 <!-- Official Supabase client, pinned version (2.76.0). Needs an internet connection. -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.76.0/dist/umd/supabase.js"></script>
-<script src="script.js?v=9"></script>
+<script src="script.js?v=12"></script>
 </body>
 </html>
