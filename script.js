@@ -268,6 +268,64 @@ if (typeof document !== 'undefined') (function () {
     'cc-by-nd': ['CC BY-ND 4.0', 'https://creativecommons.org/licenses/by-nd/4.0/'],
     'cc-by-nc-nd': ['CC BY-NC-ND 4.0', 'https://creativecommons.org/licenses/by-nc-nd/4.0/'],
   };
+  const VIDEO_EXT = { 'video/mp4': 'mp4', 'video/webm': 'webm' };
+  let media = [], cover = null; // chosen pictures/video, and which picture is the cover
+  const isVideo = (file) => Boolean(VIDEO_EXT[file.type]);
+  const pictures = () => media.filter(function (x) { return !isVideo(x); });
+  const videoSeconds = (file) => new Promise(function (done) {
+    const v = document.createElement('video'), url = URL.createObjectURL(file);
+    const end = function (n) { URL.revokeObjectURL(url); done(n); };
+    v.preload = 'metadata';
+    v.onloadedmetadata = function () { end(v.duration); };
+    v.onerror = function () { end(NaN); };
+    v.src = url;
+  });
+  function mediaProblem(list) {
+    const videos = list.filter(isVideo).length, images = list.length - videos;
+    if (list.some(function (x) { return !isVideo(x) && !IMAGE_EXT[x.type]; })) return 'Use PNG, JPG or WebP pictures, and MP4 or WebM video.';
+    if (videos > 1) return 'Only one video is allowed.';
+    if (videos && images > 2) return 'With a video you can add at most 2 pictures.';
+    if (images > 5) return 'You can add at most 5 pictures.';
+    if (list.some(function (x) { return x.size > (isVideo(x) ? LIMITS.modelBytes : LIMITS.imageBytes); })) return 'Pictures must be 5 MB or less and video 50 MB or less.';
+    return '';
+  }
+  function renderMedia() {
+    const host = $('upMediaList');
+    host.innerHTML = '';
+    if (pictures().indexOf(cover) < 0) cover = pictures()[0] || null;
+    media.forEach(function (file) {
+      const row = el('div', 'listing-row');
+      row.appendChild(el('span', 'fname', file.name));
+      if (!isVideo(file)) {
+        const b = el('button', 'btn', file === cover ? 'Cover picture' : 'Make cover'); b.type = 'button'; b.disabled = file === cover;
+        b.addEventListener('click', function () { if (uploading) return; cover = file; renderMedia(); });
+        row.appendChild(b);
+      }
+      const x = el('button', 'btn', 'Remove'); x.type = 'button';
+      x.addEventListener('click', function () { if (uploading) return; media.splice(media.indexOf(file), 1); renderMedia(); });
+      row.appendChild(x);
+      host.appendChild(row);
+    });
+  }
+  function gallery(rows, m) {
+    const c = sb(), box = el('div', 'gallery'), main = el('div'), strip = el('div', 'strip');
+    const show = function (g) {
+      main.innerHTML = '';
+      if (g.kind === 'image') { main.appendChild(thumbBox(g.path, m.title)); return; }
+      const v = el('video'); v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+      v.src = c.storage.from('gallery-videos').getPublicUrl(g.path).data.publicUrl;
+      main.appendChild(v);
+    };
+    rows.forEach(function (g, i) {
+      const b = el('button', 'btn', g.kind === 'video' ? 'Video' : 'Picture ' + (i + 1)); b.type = 'button';
+      b.addEventListener('click', function () { show(g); });
+      strip.appendChild(b);
+    });
+    show(rows[0]);
+    box.appendChild(main);
+    if (rows.length > 1) box.appendChild(strip);
+    return box;
+  }
   let picked = []; // files chosen for the next upload
   const extOf = (name) => name.split('.').pop().toLowerCase();
   const safeName = (name) => name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-100);
@@ -374,6 +432,7 @@ if (typeof document !== 'undefined') (function () {
     if (!c) { v.innerHTML = ''; v.appendChild(el('p', 'msg err', 'The library is not connected to Supabase.')); return; }
     const res = await c.from('models').select(COLS + ',file_path').eq('id', id).maybeSingle();
     const extra = await c.from('model_files').select('path,name,size').eq('model_id', id).order('position');
+    const pics = await c.from('model_gallery').select('path,kind').eq('model_id', id).order('position');
     v.innerHTML = '';
     const back = el('a', 'back', '← All models'); back.href = '#/library'; v.appendChild(back);
     if (res.error || !res.data) { v.appendChild(el('p', 'empty', res.error ? 'Could not load this model. ' + dbError(res.error, 'load a model') : 'This model was not found, or is not published.')); return; }
@@ -386,7 +445,7 @@ if (typeof document !== 'undefined') (function () {
     if (lic && lic[1]) { licence = el('a', '', lic[0]); licence.href = lic[1]; licence.target = '_blank'; licence.rel = 'noopener license'; }
     v.appendChild(el('h2', '', m.title));
     const wrap = el('div', 'detail');
-    wrap.appendChild(thumbBox(m.thumbnail_path, m.title));
+    wrap.appendChild(pics.data && pics.data.length ? gallery(pics.data, m) : thumbBox(m.thumbnail_path, m.title));
     const side = el('div'), dl = el('dl');
     const by = el('a', '', creatorName(m)); by.href = m.profiles && m.profiles.username ? '#/u/' + m.profiles.username : '#/library/by/' + m.creator_id;
     const rows = [['Creator', by], ['Price', priceLabel(m)], ['Downloads', String(m.download_count || 0)], ['Favourites', String(m.favourite_count || 0)], ['Category', m.category], ['Files', files.length + (files.length === 1 ? ' file · ' : ' files · ') + sizeLabel(total)], ['Licence', licence],
@@ -469,8 +528,8 @@ if (typeof document !== 'undefined') (function () {
       if (file.size > LIMITS.modelBytes) return file.name + ' is over ' + sizeLabel(LIMITS.modelBytes) + '.';
     }
     if (f.files.reduce(function (sum, file) { return sum + file.size; }, 0) > LIMITS.totalBytes) return 'Together the files are over ' + sizeLabel(LIMITS.totalBytes) + '.';
-    if (f.img && !IMAGE_EXT[f.img.type]) return 'The preview image must be PNG, JPG or WebP.';
-    if (f.img && f.img.size > LIMITS.imageBytes) return 'The preview image is over ' + sizeLabel(LIMITS.imageBytes) + '.';
+    const bad = mediaProblem(f.media);
+    if (bad) return bad;
     if (f.type === 'premium' && !(f.price > 0 && f.price <= 10000)) return 'Enter a price between 0.01 and 10000.';
     return '';
   }
@@ -479,17 +538,24 @@ if (typeof document !== 'undefined') (function () {
     if (uploading) return;
     const c = sb(), user = window.FFAuth && window.FFAuth.user();
     if (!c || !user) { say('upMsg', 'Please sign in to upload models.', 'err'); return; }
-    const files = picked.slice(), img = $('upThumb').files[0], type = $('upType').value;
+    const files = picked.slice(), type = $('upType').value;
     const f = { title: $('upTitle').value.trim(), desc: $('upDesc').value.trim(), cat: $('upCat').value, type: type,
       tags: Array.from(new Set($('upTags').value.split(',').map(function (t) { return t.trim().toLowerCase().replace(/\s+/g, '-'); }).filter(Boolean))),
-      files: files, img: img, license: $('upLicense').value, price: type === 'premium' ? Math.round(Number($('upPrice').value) * 100) / 100 : null };
+      files: files, media: media.slice(), license: $('upLicense').value, price: type === 'premium' ? Math.round(Number($('upPrice').value) * 100) / 100 : null };
     const problem = checkUpload(f);
     if (problem) { say('upMsg', problem, 'err'); return; }
-    uploading = true; $('upBtn').disabled = true; say('upMsg', '');
+    uploading = true; $('upBtn').disabled = true;
+    const video = f.media.find(isVideo);
+    // "not <=" also rejects a video whose length cannot be read
+    if (video && !((await videoSeconds(video)) <= 60.5)) { say('upMsg', 'The video must be a playable file of 1 minute or less.', 'err'); uploading = false; $('upBtn').disabled = false; return; } say('upMsg', '');
     const id = uuid(), base = user.id + '/' + id + '/', uploaded = [];
     // The first file keeps the old path layout; the others are numbered so equal names cannot collide.
     const rows = files.map(function (file, i) { return { model_id: id, path: base + (i ? i + '_' : '') + safeName(file.name), name: file.name, size: file.size, position: i }; });
-    const thumbPath = img ? base + 'thumbnail.' + IMAGE_EXT[img.type] : null;
+    // Cover first, so it is the picture shown first on the model page
+    const ordered = f.media.slice().sort(function (a, b) { return (b === cover) - (a === cover); });
+    const shots = ordered.map(function (file, i) { return { model_id: id, kind: isVideo(file) ? 'video' : 'image', position: i, path: base + 'media-' + i + '.' + (VIDEO_EXT[file.type] || IMAGE_EXT[file.type]) }; });
+    const coverRow = shots.find(function (g) { return g.kind === 'image'; });
+    const thumbPath = coverRow ? coverRow.path : null;
     let saved = false;
     try {
       for (let i = 0; i < files.length; i++) {
@@ -498,11 +564,12 @@ if (typeof document !== 'undefined') (function () {
         if (r.error) throw r.error;
         uploaded.push(['model-files', rows[i].path]);
       }
-      if (img) {
-        say('upMsg', 'Uploading preview image…');
-        const r = await c.storage.from('model-previews').upload(thumbPath, img, { contentType: img.type, upsert: false });
+      for (let i = 0; i < ordered.length; i++) {
+        say('upMsg', 'Uploading picture or video ' + (i + 1) + ' of ' + ordered.length + '…');
+        const bucket = shots[i].kind === 'video' ? 'gallery-videos' : 'model-previews';
+        const r = await c.storage.from(bucket).upload(shots[i].path, ordered[i], { contentType: ordered[i].type, upsert: false });
         if (r.error) throw r.error;
-        uploaded.push(['model-previews', thumbPath]);
+        uploaded.push([bucket, shots[i].path]);
       }
       say('upMsg', 'Saving your listing…');
       const ins = await c.from('models').insert({ id: id, creator_id: user.id, title: f.title, description: f.desc, category: f.cat, tags: f.tags, license: f.license,
@@ -512,6 +579,8 @@ if (typeof document !== 'undefined') (function () {
       saved = true;
       const insFiles = await c.from('model_files').insert(rows);
       if (insFiles.error) throw insFiles.error;
+      if (shots.length) { const insShots = await c.from('model_gallery').insert(shots); if (insShots.error) throw insShots.error; }
+      media = []; cover = null; renderMedia();
       picked = []; renderPicked();
       $('formUpload').reset(); $('upPriceField').hidden = true;
       say('upMsg', 'Upload complete. Your model is now live in the Model Library. You can manage it from your Creator dashboard.', 'ok');
@@ -616,12 +685,16 @@ if (typeof document !== 'undefined') (function () {
     const sel = await c.from('models').select('file_path,thumbnail_path').eq('id', id).single();
     const extra = await c.from('model_files').select('path').eq('model_id', id);
     if (extra.error) { say('dashMsg', 'Could not delete. ' + dbError(extra.error, 'list model files'), 'err'); btn.disabled = false; return; }
+    const pics = await c.from('model_gallery').select('path,kind').eq('model_id', id);
+    if (pics.error) { say('dashMsg', 'Could not delete. ' + dbError(pics.error, 'list model media'), 'err'); btn.disabled = false; return; }
     const del = await c.from('models').delete().eq('id', id);
     if (del.error) { say('dashMsg', 'Could not delete. ' + dbError(del.error, 'delete a listing'), 'err'); btn.disabled = false; return; }
     if (sel.data) {
       const rm1 = await c.storage.from('model-files').remove(Array.from(new Set([sel.data.file_path].concat(extra.data.map(function (f) { return f.path; })))));
       const rm2 = sel.data.thumbnail_path ? await c.storage.from('model-previews').remove([sel.data.thumbnail_path]) : { error: null };
-      if (rm1.error || rm2.error) say('dashMsg', 'Listing deleted, but some files could not be removed.', 'err'); else say('dashMsg', 'Listing deleted.', 'ok');
+      let failed = rm1.error || rm2.error;
+      for (const g of pics.data) { const r = await c.storage.from(g.kind === 'video' ? 'gallery-videos' : 'model-previews').remove([g.path]); failed = failed || r.error; }
+      if (failed) say('dashMsg', 'Listing deleted, but some files could not be removed.', 'err'); else say('dashMsg', 'Listing deleted.', 'ok');
     }
     loadMine();
   }
@@ -666,6 +739,12 @@ if (typeof document !== 'undefined') (function () {
     });
     e.target.value = '';
     renderPicked();
+  });
+  $('upMedia').addEventListener('change', function (e) {
+    const next = media.concat(Array.from(e.target.files)), problem = mediaProblem(next);
+    e.target.value = '';
+    say('upMsg', problem, 'err');
+    if (!problem) { media = next; renderMedia(); }
   });
   $('upType').addEventListener('change', function (e) { $('upPriceField').hidden = e.target.value !== 'premium'; });
   $('formUpload').addEventListener('submit', onUpload);
